@@ -4,7 +4,9 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { categoryLabels } from '@/data/mockData';
 
-export const dynamic = 'force-dynamic';
+// Cached for 5 minutes so crawlers and CDNs can store the HTML instead of
+// re-rendering on every hit. New posts appear within 5 minutes.
+export const revalidate = 300;
 
 async function getPublishedBlogs(): Promise<any[]> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

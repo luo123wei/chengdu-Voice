@@ -8,7 +8,10 @@ import ProductCard from '@/components/ProductCard';
 import HeroProductGrid from '@/components/HeroProductGrid';
 import { db } from '@/lib/db';
 
-export const dynamic = 'force-dynamic';
+// Regenerate every 5 minutes instead of on every request. A cached HTML copy lets
+// search engines and CDNs store the page, which they refuse to do for no-store.
+// Trade-off: admin edits show up on the homepage within 5 minutes, not instantly.
+export const revalidate = 300;
 
 const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.voiceculture.world';
 

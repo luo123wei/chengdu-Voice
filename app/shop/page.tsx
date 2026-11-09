@@ -5,7 +5,9 @@ import Footer from '@/components/Footer';
 import ShopPageClient from '@/components/ShopPageClient';
 import { db } from '@/lib/db';
 
-export const dynamic = 'force-dynamic';
+// Cached for 5 minutes so crawlers and CDNs can store the HTML instead of
+// re-rendering on every hit. Product edits appear within 5 minutes.
+export const revalidate = 300;
 
 const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.voiceculture.world'
 
