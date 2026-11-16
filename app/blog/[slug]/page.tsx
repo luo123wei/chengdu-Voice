@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
-import { headers } from 'next/headers';
+import { headers, cookies } from 'next/headers';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { categoryLabels } from '@/data/mockData';
@@ -88,7 +88,8 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
   const contentHtml = post.content_en || post.contentEn || post.content || '';
 
   // Track blog view for analytics (fire-and-forget, never blocks render)
-  void trackEvent('blog_view', slug, null);
+  const sessionId = (await cookies()).get('sessionId')?.value ?? null;
+  void trackEvent('blog_view', slug, sessionId);
 
   // JSON-LD structured data for AI/search engines
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.voiceculture.world';

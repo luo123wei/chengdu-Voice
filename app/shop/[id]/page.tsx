@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
 import { productCategoryLabels } from '@/data/mockData';
 import ProductDetailClient from '@/components/ProductDetailClient';
@@ -49,7 +50,8 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   // Track product view for analytics (fire-and-forget, never blocks render)
   const _slug = product.slug || product.id;
-  void trackEvent('product_view', _slug, null);
+  const sessionId = (await cookies()).get('sessionId')?.value ?? null;
+  void trackEvent('product_view', _slug, sessionId);
 
   // JSON-LD Product structured data for Google Merchant Center
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.voiceculture.world';
