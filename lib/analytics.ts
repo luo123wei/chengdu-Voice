@@ -48,26 +48,38 @@ async function isTestMode(): Promise<boolean> {
 }
 
 /**
- * Read the raw User-Agent header of the current request.
- * Defensive like isTestMode(): returns null if headers() is unavailable.
+ * Read the request headers once. Defensive: returns null outside a request scope.
  */
-async function getUserAgent(): Promise<string | null> {
+async function getRequestHeaders(): Promise<Headers | null> {
   try {
-    const h = await headers();
-    return h.get('user-agent');
+    return await headers();
   } catch {
     return null;
   }
 }
 
 /**
- * Classify a User-Agent string into a known AI/search crawler name.
- * Case-insensitive substring match, FIRST MATCH WINS.
- * Returns null for human traffic.
+ * Real browsers always send Accept-Language plus at least one Sec-Fetch-* header.
+ * Scrapers that forge a desktop Chrome UA almost never do, which is what makes
+ * this check worth more than the UA string alone.
  */
-export function classifyBot(ua: string | null): string | null {
-  if (!ua) return null;
+function looksLikeRealBrowser(h: Headers): boolean {
+  const lang = h.get('accept-language');
+  const fetchMode = h.get('sec-fetch-mode');
+  const fetchDest = h.get('sec-fetch-dest');
+  return !!lang && !!(fetchMode || fetchDest);
+}
+
+/**
+ * Classify a request as a known crawler, a suspected fake, or a human.
+ * Case-insensitive substring match on the UA, FIRST MATCH WINS.
+ * Returns null only when the UA looks human AND the request carries browser headers.
+ */
+export function classifyBot(ua: string | null, h?: Headers | null): string | null {
+  if (!ua) return 'No UA';
   const s = ua.toLowerCase();
+
+  // --- AI / LLM crawlers ---------------------------------------------------
   // NOTE: OpenAI bots must be checked BEFORE "gptbot",
   // otherwise "OAI-SearchBot"/"ChatGPT-User" would collapse into GPTBot.
   if (s.includes('oai-searchbot')) return 'OAI-SearchBot';
@@ -81,11 +93,65 @@ export function classifyBot(ua: string | null): string | null {
   if (s.includes('ccbot')) return 'CCBot';
   if (s.includes('bytespider')) return 'Bytespider';
   if (s.includes('meta-externalagent')) return 'Meta';
+  if (s.includes('imagesiftbot')) return 'ImagesiftBot';
+  if (s.includes('omgili')) return 'Omgilibot';
+  if (s.includes('diffbot')) return 'Diffbot';
+  if (s.includes('timpibot')) return 'Timpibot';
+  if (s.includes('youbot')) return 'YouBot';
+
+  // --- Search engines ------------------------------------------------------
   if (s.includes('applebot')) return 'Applebot';
   if (s.includes('amazonbot')) return 'Amazonbot';
   if (s.includes('googlebot')) return 'Googlebot';
   if (s.includes('bingbot')) return 'Bingbot';
+  if (s.includes('yandexbot')) return 'YandexBot';
+  if (s.includes('baiduspider')) return 'Baiduspider';
+  if (s.includes('sogou')) return 'Sogou';
+  if (s.includes('petalbot')) return 'PetalBot';
+
+  // --- Link previews / social embeds --------------------------------------
+  // These fire whenever a link is pasted into a chat app or shared to a board,
+  // and would otherwise show up as "visitors".
+  if (s.includes('facebookexternalhit')) return 'Facebook preview';
+  if (s.includes('pinterest')) return 'Pinterest preview';
+  if (s.includes('telegrambot')) return 'Telegram preview';
+  if (s.includes('slackbot')) return 'Slack preview';
+  if (s.includes('whatsapp')) return 'WhatsApp preview';
+  if (s.includes('twitterbot')) return 'Twitter preview';
+  if (s.includes('linkedinbot')) return 'LinkedIn preview';
+  if (s.includes('discordbot')) return 'Discord preview';
+  if (s.includes('embedly') || s.includes('iframely')) return 'Link preview';
+
+  // --- SEO / monitoring / scraping tools ----------------------------------
+  if (s.includes('ahrefsbot')) return 'AhrefsBot';
+  if (s.includes('semrushbot')) return 'SemrushBot';
+  if (s.includes('mj12bot')) return 'MJ12bot';
+  if (s.includes('dotbot')) return 'DotBot';
+  if (s.includes('dataforseo')) return 'DataForSeoBot';
+  if (s.includes('screaming frog')) return 'Screaming Frog';
+  if (s.includes('uptimerobot')) return 'UptimeRobot';
+  if (s.includes('pingdom')) return 'Pingdom';
+  if (s.includes('statuscake')) return 'StatusCake';
+  if (s.includes('headlesschrome')) return 'Headless Chrome';
+  if (s.includes('phantomjs')) return 'PhantomJS';
+  if (s.includes('puppeteer') || s.includes('playwright')) return 'Browser automation';
+  if (s.includes('selenium')) return 'Selenium';
+  if (s.includes('camoufox') || s.includes('scraper') || s.includes('scrapy')) return 'Scraper';
+
+  // --- Scripted HTTP clients (no browser ever sends these) ----------------
+  if (s.includes('python-requests') || s.includes('python-urllib') || s.includes('aiohttp')) return 'Scripted client';
+  if (s.startsWith('curl/') || s.includes(' curl/') || s.includes('wget')) return 'Scripted client';
+  if (s.includes('go-http-client') || s.includes('okhttp') || s.includes('java/')) return 'Scripted client';
+  if (s.includes('node-fetch') || s.includes('axios') || s.includes('undici')) return 'Scripted client';
+  if (s.includes('libwww-perl') || s.includes('httpclient')) return 'Scripted client';
+
+  // --- Generic fallback ----------------------------------------------------
   if (s.includes('bot') || s.includes('crawler') || s.includes('spider')) return 'Other bot';
+
+  // UA claims to be a browser. Trust it only if the request also looks like one —
+  // this catches scrapers that rotate a forged Chrome/iPhone UA.
+  if (h && !looksLikeRealBrowser(h)) return 'Suspected';
+
   return null;
 }
 
@@ -100,7 +166,8 @@ export async function trackEvent(
   }
   try {
     const testMode = await isTestMode();
-    const ua = await getUserAgent();
+    const h = await getRequestHeaders();
+    const ua = h?.get('user-agent') ?? null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase as any).from('analytics_events').insert({
       event_type: eventType,
@@ -108,7 +175,7 @@ export async function trackEvent(
       session_id: sessionId,
       is_test: testMode,
       user_agent: ua,
-      bot_name: classifyBot(ua),
+      bot_name: classifyBot(ua, h),
     });
   } catch (err) {
     console.error('[analytics] trackEvent failed:', err);
